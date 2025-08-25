@@ -1,6 +1,6 @@
 # ⚓ Battleship — FastAPI + WebSockets
 
-![Demo](demo.gif)
+![Screenshot](screenshot.png)
 
 A tiny real-time Battleship game you can play in the browser.  
 **Backend:** FastAPI + WebSockets.  
