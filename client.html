@@ -2,115 +2,172 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Battleship WS Tester</title>
+  <title>Battleship — Minimal Client</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <style>
-    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:24px auto;padding:0 16px}
-    input{padding:8px;margin:4px} button{padding:8px 12px;margin:4px}
-    pre{background:#111;color:#eee;padding:12px;border-radius:8px;height:260px;overflow:auto}
-    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    :root{ --cell:36px; --gap:4px; --bg:#0b1e2d; --ink:#e8f1f6; --hit:#e84c3d; --miss:#6aa3c8; --ship:#586b7a; --accent:#ffd166 }
+    body{margin:0;background:#0a1520;color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    header{padding:14px 18px;border-bottom:1px solid #112436;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+    input,button{padding:8px 10px;border-radius:8px;border:1px solid #274055;background:#0f2436;color:var(--ink)}
+    button{background:#163a59;cursor:pointer}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    main{padding:18px;display:grid;gap:20px;grid-template-columns:1fr;max-width:960px;margin:0 auto}
+    .boards{display:grid;gap:24px;grid-template-columns:1fr 1fr}
+    .panel{background:#091624;border:1px solid #13283c;border-radius:12px;padding:14px}
+    .title{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+    .grid{display:grid;grid-template-columns:repeat(10,var(--cell));grid-auto-rows:var(--cell);gap:var(--gap);user-select:none}
+    .cell{background:#0f2334;border:1px solid #1a3a57;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:12px}
+    .cell.fireable{cursor:pointer;outline:1px dashed transparent}
+    .cell.fireable:hover{outline-color:#2e6ea0}
+    .cell.hit{background:var(--hit)}
+    .cell.miss{background:var(--miss)}
+    .cell.ship{background:#153042;border-color:#345369}
+    #status{padding:10px 12px;background:#0e2437;border:1px solid #264564;border-radius:10px}
+    .ok{color:#9be29b} .warn{color:#ffd166} .bad{color:#ff7b7b}
+    @media (max-width:900px){ .boards{grid-template-columns:1fr} }
   </style>
 </head>
 <body>
-  <h1>⚓ Battleship WebSocket Tester</h1>
-  <div class="row">
-    <label>Server:</label>
-    <input id="server" value="ws://127.0.0.1:8000" size="28">
-  </div>
-  <div class="row">
-    <label>Room:</label>
-    <input id="room" placeholder="e.g. a184d">
-    <label>Player:</label>
-    <input id="player" placeholder="your-name">
-    <button id="connect">Connect</button>
-    <button id="disconnect">Disconnect</button>
-  </div>
+  <header>
+    <strong>⚓ Battleship</strong>
+    <label>Server <input id="server" value="ws://127.0.0.1:8000" size="26"></label>
+    <label>Room <input id="room" placeholder="e.g. ABC12" size="8"></label>
+    <label>Name <input id="player" placeholder="you" size="8"></label>
+    <button id="create">Create Room</button>
+    <button id="connect">Join & Connect</button>
+    <button id="disconnect" disabled>Disconnect</button>
+  </header>
 
-  <div class="row">
-    <label>X:</label><input id="x" type="number" value="3" style="width:80px">
-    <label>Y:</label><input id="y" type="number" value="5" style="width:80px">
-    <button id="fire">Fire</button>
-  </div>
+  <main>
+    <div id="status" class="warn">Status: Not connected</div>
 
-  <h3>Messages</h3>
-  <pre id="log"></pre>
+    <section class="boards">
+      <div class="panel">
+        <div class="title"><h3>Your Board</h3><small id="youLabel"></small></div>
+        <div id="yourGrid" class="grid"></div>
+      </div>
+      <div class="panel">
+        <div class="title"><h3>Target Board</h3><small>Click to fire</small></div>
+        <div id="oppGrid" class="grid"></div>
+      </div>
+    </section>
+
+    <div class="panel">
+      <div class="title"><h3>Messages</h3></div>
+      <pre id="log" style="max-height:240px;overflow:auto;background:#061121;padding:10px;border-radius:8px"></pre>
+    </div>
+  </main>
 
   <script>
-    let sock;
-    const $ = id => document.getElementById(id);
-    const log = (obj) => {
-      const line = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
-      $('log').textContent += line + "\n";
-      $('log').scrollTop = $('log').scrollHeight;
-    };
+  // --- helpers ---
+  const $ = (id)=>document.getElementById(id);
+  const log = (o)=>{
+    const s = typeof o === 'string' ? o : JSON.stringify(o,null,2);
+    const el = $('log'); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight;
+  }
+  const setStatus = (text,cls='warn')=>{
+    const el=$('status'); el.className=cls; el.textContent="Status: "+text;
+  }
 
-    $('connect').onclick = () => {
-      const base = $('server').value.replace(/^http/, 'ws').replace(/\/$/, '');
-      const room = $('room').value.trim();
-      const player = $('player').value.trim();
-      if (!room || !player) return alert('Enter room and player');
-      const url = `${base}/ws/${room}/${player}`;
-      sock = new WebSocket(url);
-      sock.onopen = () => log({event:'open', url});
-      sock.onmessage = (ev) => {
-        try { log(JSON.parse(ev.data)); } catch { log(ev.data); }
-      };
-      sock.onclose = () => log({event:'close'});
-      sock.onerror = (e) => log({event:'error', e});
-    };
+  // --- state ---
+  let sock=null, myTurn=false, myName="", roomCode="";
+  const yourGrid = $('yourGrid');
+  const oppGrid  = $('oppGrid');
+  const youLabel = $('youLabel');
 
-    $('disconnect').onclick = () => sock && sock.close();
+  // build 10x10 grids
+  const buildGrid = (grid, fireable=false) => {
+    grid.innerHTML='';
+    for (let y=0;y<10;y++){
+      for (let x=0;x<10;x++){
+        const cell=document.createElement('div');
+        cell.className='cell'+(fireable?' fireable':'');
+        cell.dataset.x=x; cell.dataset.y=y;
+        if (fireable){
+          cell.addEventListener('click', ()=>{
+            if (!sock || sock.readyState!==1) return;
+            if (!myTurn) { setStatus("Not your turn", 'bad'); return; }
+            sock.send(JSON.stringify({type:'fire', x, y}));
+            log({send:{type:'fire',x,y}});
+          });
+        }
+        grid.appendChild(cell);
+      }
+    }
+  };
+  buildGrid(yourGrid,false);
+  buildGrid(oppGrid,true);
 
-    $('fire').onclick = () => {
-      if (!sock || sock.readyState !== 1) return alert('Connect first');
-      const x = parseInt($('x').value, 10);
-      const y = parseInt($('y').value, 10);
-      sock.send(JSON.stringify({ type: 'fire', x, y }));
-      log({send:{type:'fire', x, y}});
-    };
-  </script>
-<script>
-  let sock;
-  const $ = id => document.getElementById(id);
-  const log = (msg) => {
-    const line = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
-    const el = document.getElementById('log');
-    el.textContent += line + "\n";
-    el.scrollTop = el.scrollHeight;
+  // simple painters
+  const paintYour = (x,y,kind)=>{ // 'ship' | 'hit' | 'miss'
+    const i = y*10 + x; const cell = yourGrid.children[i];
+    cell.classList.remove('hit','miss','ship'); cell.classList.add(kind);
+  }
+  const paintOpp = (x,y,kind)=>{ // 'hit' | 'miss'
+    const i = y*10 + x; const cell = oppGrid.children[i];
+    cell.classList.remove('hit','miss'); cell.classList.add(kind);
+  }
+
+  // UI actions
+  $('create').onclick = async ()=>{
+    const base = $('server').value.replace(/^http/i,'ws').replace(/\/$/,'').replace(/^ws/,'http');
+    const res = await fetch(base+'/rooms', {method:'POST'});
+    const j = await res.json();
+    roomCode = j.room;
+    $('room').value = roomCode;
+    setStatus(`Room created: ${roomCode} — share this code`, 'ok');
+    log({room:roomCode});
   };
 
-  document.getElementById('connect').onclick = () => {
-    const base = document.getElementById('server').value.replace(/\/$/, '');
-    const room = document.getElementById('room').value.trim();
-    const player = document.getElementById('player').value.trim();
-    if (!room || !player) return alert('Enter room and player');
+  $('connect').onclick = ()=>{
+    const base = $('server').value.replace(/\/$/,''); // keep ws://
+    roomCode = $('room').value.trim();
+    myName   = $('player').value.trim() || 'player';
+    if (!roomCode) return alert('Enter room code (or click Create Room)');
+    youLabel.textContent = myName;
 
-    const url = `${base}/ws/${room}/${player}`   // e.g. ws://127.0.0.1:8000/ws/a184d/nada
-    log({connecting: url});
+    const url = `${base}/ws/${roomCode}/${encodeURIComponent(myName)}`;
+    log({connecting:url});
     sock = new WebSocket(url);
 
-    sock.onopen = () => log({event:'open'});
-    sock.onmessage = (ev) => { try { log(JSON.parse(ev.data)); } catch { log(ev.data); } };
+    sock.onopen    = ()=>{ setStatus('Connected — waiting for start','ok'); $('disconnect').disabled=false; };
+    sock.onclose   = (ev)=>{ setStatus(`Closed (${ev.code})`,'bad'); $('disconnect').disabled=true; };
+    sock.onerror   = ()=>{ setStatus('WebSocket error','bad'); };
+    sock.onmessage = (ev)=>{
+      let msg; try{ msg=JSON.parse(ev.data) } catch { msg=ev.data }
+      log(msg);
 
-    sock.onerror = (ev) => {
-      // Browser hides details here, so just note it
-      log({event:'error'});
-    };
-
-    sock.onclose = (ev) => {
-      // THIS is where we usually get the reason
-      log({event:'close', code: ev.code, reason: ev.reason, wasClean: ev.wasClean});
+      if (msg.type==='joined'){
+        setStatus(`Joined room ${msg.room} as ${myName}`,'ok');
+      }
+      if (msg.type==='start'){
+        myTurn = !!msg.your_turn;
+        setStatus(myTurn ? 'Your turn — click a target cell' : 'Opponent’s turn', myTurn?'ok':'warn');
+      }
+      if (msg.type==='turn'){
+        myTurn = !!msg.your_turn;
+        setStatus(myTurn ? 'Your turn' : 'Opponent’s turn', myTurn?'ok':'warn');
+      }
+      if (msg.type==='result'){
+        // Paint the shot on opponent board if it was ours, otherwise on our board.
+        const {player,x,y,hit} = msg;
+        if (player === myName){
+          paintOpp(x,y, hit ? 'hit' : 'miss');
+        } else {
+          paintYour(x,y, hit ? 'hit' : 'miss');
+        }
+      }
+      if (msg.type==='over'){
+        setStatus(`Game over — winner: ${msg.winner}`, 'ok');
+      }
+      if (msg.type==='error'){
+        setStatus(msg.message || 'Error', 'bad');
+      }
     };
   };
 
-  document.getElementById('disconnect').onclick = () => sock && sock.close();
+  $('disconnect').onclick = ()=>{ if (sock) sock.close(); };
 
-  document.getElementById('fire').onclick = () => {
-    if (!sock || sock.readyState !== 1) return alert('Connect first');
-    const x = parseInt(document.getElementById('x').value, 10);
-    const y = parseInt(document.getElementById('y').value, 10);
-    sock.send(JSON.stringify({ type: 'fire', x, y }));
-    log({send:{type:'fire', x, y}});
-  };
-</script>
+  </script>
 </body>
 </html>
