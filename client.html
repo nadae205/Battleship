@@ -1,0 +1,116 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Battleship WS Tester</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:760px;margin:24px auto;padding:0 16px}
+    input{padding:8px;margin:4px} button{padding:8px 12px;margin:4px}
+    pre{background:#111;color:#eee;padding:12px;border-radius:8px;height:260px;overflow:auto}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  </style>
+</head>
+<body>
+  <h1>⚓ Battleship WebSocket Tester</h1>
+  <div class="row">
+    <label>Server:</label>
+    <input id="server" value="ws://127.0.0.1:8000" size="28">
+  </div>
+  <div class="row">
+    <label>Room:</label>
+    <input id="room" placeholder="e.g. a184d">
+    <label>Player:</label>
+    <input id="player" placeholder="your-name">
+    <button id="connect">Connect</button>
+    <button id="disconnect">Disconnect</button>
+  </div>
+
+  <div class="row">
+    <label>X:</label><input id="x" type="number" value="3" style="width:80px">
+    <label>Y:</label><input id="y" type="number" value="5" style="width:80px">
+    <button id="fire">Fire</button>
+  </div>
+
+  <h3>Messages</h3>
+  <pre id="log"></pre>
+
+  <script>
+    let sock;
+    const $ = id => document.getElementById(id);
+    const log = (obj) => {
+      const line = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2);
+      $('log').textContent += line + "\n";
+      $('log').scrollTop = $('log').scrollHeight;
+    };
+
+    $('connect').onclick = () => {
+      const base = $('server').value.replace(/^http/, 'ws').replace(/\/$/, '');
+      const room = $('room').value.trim();
+      const player = $('player').value.trim();
+      if (!room || !player) return alert('Enter room and player');
+      const url = `${base}/ws/${room}/${player}`;
+      sock = new WebSocket(url);
+      sock.onopen = () => log({event:'open', url});
+      sock.onmessage = (ev) => {
+        try { log(JSON.parse(ev.data)); } catch { log(ev.data); }
+      };
+      sock.onclose = () => log({event:'close'});
+      sock.onerror = (e) => log({event:'error', e});
+    };
+
+    $('disconnect').onclick = () => sock && sock.close();
+
+    $('fire').onclick = () => {
+      if (!sock || sock.readyState !== 1) return alert('Connect first');
+      const x = parseInt($('x').value, 10);
+      const y = parseInt($('y').value, 10);
+      sock.send(JSON.stringify({ type: 'fire', x, y }));
+      log({send:{type:'fire', x, y}});
+    };
+  </script>
+<script>
+  let sock;
+  const $ = id => document.getElementById(id);
+  const log = (msg) => {
+    const line = typeof msg === 'string' ? msg : JSON.stringify(msg, null, 2);
+    const el = document.getElementById('log');
+    el.textContent += line + "\n";
+    el.scrollTop = el.scrollHeight;
+  };
+
+  document.getElementById('connect').onclick = () => {
+    const base = document.getElementById('server').value.replace(/\/$/, '');
+    const room = document.getElementById('room').value.trim();
+    const player = document.getElementById('player').value.trim();
+    if (!room || !player) return alert('Enter room and player');
+
+    const url = `${base}/ws/${room}/${player}`   // e.g. ws://127.0.0.1:8000/ws/a184d/nada
+    log({connecting: url});
+    sock = new WebSocket(url);
+
+    sock.onopen = () => log({event:'open'});
+    sock.onmessage = (ev) => { try { log(JSON.parse(ev.data)); } catch { log(ev.data); } };
+
+    sock.onerror = (ev) => {
+      // Browser hides details here, so just note it
+      log({event:'error'});
+    };
+
+    sock.onclose = (ev) => {
+      // THIS is where we usually get the reason
+      log({event:'close', code: ev.code, reason: ev.reason, wasClean: ev.wasClean});
+    };
+  };
+
+  document.getElementById('disconnect').onclick = () => sock && sock.close();
+
+  document.getElementById('fire').onclick = () => {
+    if (!sock || sock.readyState !== 1) return alert('Connect first');
+    const x = parseInt(document.getElementById('x').value, 10);
+    const y = parseInt(document.getElementById('y').value, 10);
+    sock.send(JSON.stringify({ type: 'fire', x, y }));
+    log({send:{type:'fire', x, y}});
+  };
+</script>
+</body>
+</html>
